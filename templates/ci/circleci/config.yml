@@ -1,0 +1,51 @@
+# qbom CBOM scan for CircleCI. Merge into .circleci/config.yml.
+version: 2.1
+
+parameters:
+  qbom-ref:
+    type: string
+    default: main
+
+jobs:
+  qbom:
+    docker:
+      - image: cimg/rust:1.85
+    parameters:
+      target:
+        type: string
+        default: "."
+      fail-on:
+        type: enum
+        enum: ["", "vulnerable", "weakened"]
+        default: ""
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - qbom-<< pipeline.parameters.qbom-ref >>
+      - run:
+          name: Install qbom
+          command: |
+            if [ ! -x ~/.qbom/bin/qbom ]; then
+              cargo install --locked --git https://github.com/willbackslash/qbom \
+                --branch << pipeline.parameters.qbom-ref >> --root ~/.qbom qbom
+            fi
+      - save_cache:
+          key: qbom-<< pipeline.parameters.qbom-ref >>
+          paths:
+            - ~/.qbom
+      - run:
+          name: qbom CBOM scan
+          command: |
+            gate=""
+            if [ -n "<< parameters.fail-on >>" ]; then gate="--fail-on << parameters.fail-on >>"; fi
+            mkdir -p /tmp/cbom
+            ~/.qbom/bin/qbom scan "<< parameters.target >>" --output /tmp/cbom/cbom.cdx.json --no-color $gate
+      - store_artifacts:
+          path: /tmp/cbom
+
+workflows:
+  cbom:
+    jobs:
+      - qbom:
+          fail-on: vulnerable

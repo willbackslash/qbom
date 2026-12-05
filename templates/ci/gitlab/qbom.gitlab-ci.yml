@@ -1,0 +1,63 @@
+# qbom CBOM scan for GitLab CI/CD.
+#
+# Include it from your .gitlab-ci.yml:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/willbackslash/qbom/main/templates/ci/gitlab/qbom.gitlab-ci.yml
+#
+# This adds a `qbom` job that scans the repository. Override QBOM_TARGET,
+# QBOM_FAIL_ON, etc. in your own `qbom:` job or extend `.qbom` for more jobs.
+
+variables:
+  QBOM_REF: main                 # git branch/tag of qbom to install; pin a tag
+  QBOM_TARGET: .                 # path to scan
+  QBOM_OUTPUT: cbom.cdx.json
+  QBOM_FAIL_ON: ""               # "vulnerable", "weakened" or "" (report only)
+  QBOM_ARGS: ""
+
+.qbom:
+  image: rust:1  # includes git and CA certificates
+  variables:
+    CARGO_INSTALL_ROOT: $CI_PROJECT_DIR/.qbom
+  cache:
+    key: qbom-$QBOM_REF
+    paths:
+      - .qbom/
+  before_script:
+    - |
+      if [ ! -x .qbom/bin/qbom ]; then
+        cargo install --locked --git https://github.com/willbackslash/qbom --branch "$QBOM_REF" qbom
+      fi
+    - export PATH="$CI_PROJECT_DIR/.qbom/bin:$PATH"
+  script:
+    - |
+      gate=""
+      if [ -n "$QBOM_FAIL_ON" ]; then gate="--fail-on $QBOM_FAIL_ON"; fi
+      qbom scan "$QBOM_TARGET" --output "$QBOM_OUTPUT" --no-color $gate $QBOM_ARGS
+  artifacts:
+    when: always
+    paths:
+      - $QBOM_OUTPUT
+    reports:
+      # GitLab ingests CycloneDX documents; the CBOM is also downloadable.
+      cyclonedx:
+        - $QBOM_OUTPUT
+
+qbom:
+  extends: .qbom
+  stage: test
+
+# Example: scan a pushed container image without a Docker daemon.
+#
+# qbom-image:
+#   extends: .qbom
+#   stage: test
+#   variables:
+#     QBOM_TARGET: image.tar
+#     QBOM_OUTPUT: cbom-image.cdx.json
+#     QBOM_FAIL_ON: vulnerable
+#   script:
+#     - apt-get update -qq && apt-get install -y -qq skopeo >/dev/null
+#     - skopeo copy --src-creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD"
+#         "docker://$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "oci-archive:image.tar"
+#     - !reference [.qbom, script]

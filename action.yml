@@ -1,0 +1,80 @@
+name: qbom CBOM scan
+description: Generate a CycloneDX 1.6 Cryptography Bill of Materials and gate on post-quantum readiness.
+author: willbackslash
+branding:
+  icon: shield
+  color: purple
+
+inputs:
+  target:
+    description: File, directory, tar archive or `docker save` / OCI-layout image archive to scan.
+    required: true
+  output:
+    description: Path where the CycloneDX JSON CBOM is written.
+    default: cbom.cdx.json
+  fail-on:
+    description: "Fail the step if algorithms at this risk or worse are found: `vulnerable`, `weakened`, or empty to never fail."
+    default: ""
+  max-file-size:
+    description: Skip files larger than this many MiB.
+    default: "512"
+  args:
+    description: Extra arguments passed to `qbom scan`.
+    default: ""
+
+outputs:
+  cbom:
+    description: Path of the generated CBOM.
+    value: ${{ steps.scan.outputs.cbom }}
+  readiness:
+    description: "PQC readiness verdict: PQC_READY, IN_TRANSITION, NOT_READY or NO_CRYPTO_FOUND."
+    value: ${{ steps.scan.outputs.readiness }}
+
+runs:
+  using: composite
+  steps:
+    - name: Cache qbom build
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/qbom-bin
+        key: qbom-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/Cargo.lock', github.action_path), format('{0}/src/**', github.action_path)) }}
+
+    - name: Build qbom
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BIN_DIR: ${{ runner.temp }}/qbom-bin
+      run: |
+        if [ ! -x "$BIN_DIR/bin/qbom" ]; then
+          cargo install --locked --quiet --path "$ACTION_PATH" --root "$BIN_DIR"
+        fi
+        echo "$BIN_DIR/bin" >> "$GITHUB_PATH"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        OUTPUT: ${{ inputs.output }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MAX_SIZE: ${{ inputs.max-file-size }}
+        EXTRA_ARGS: ${{ inputs.args }}
+      run: |
+        set +e
+        gate=()
+        if [ -n "$FAIL_ON" ]; then gate=(--fail-on "$FAIL_ON"); fi
+        # shellcheck disable=SC2086
+        qbom scan "$TARGET" --output "$OUTPUT" --max-file-size "$MAX_SIZE" "${gate[@]}" $EXTRA_ARGS | tee qbom-report.txt
+        status=${PIPESTATUS[0]}
+        set -e
+        readiness=$(jq -r '.metadata.properties[] | select(.name == "qbom:pqc-readiness") | .value' "$OUTPUT" 2>/dev/null || echo unknown)
+        echo "cbom=$OUTPUT" >> "$GITHUB_OUTPUT"
+        echo "readiness=$readiness" >> "$GITHUB_OUTPUT"
+        {
+          echo "## qbom: PQC readiness \`$readiness\`"
+          echo
+          echo '```'
+          sed 's/\x1b\[[0-9;]*m//g' qbom-report.txt | sed -n '/^Summary/,/^$/p'
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"

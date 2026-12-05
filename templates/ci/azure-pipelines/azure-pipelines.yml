@@ -1,0 +1,25 @@
+# Example pipeline using the qbom steps template from the qbom repository.
+# Requires a GitHub service connection (here named "github").
+trigger:
+  - main
+
+resources:
+  repositories:
+    - repository: qbom
+      type: github
+      name: willbackslash/qbom
+      ref: refs/heads/main # pin a tag
+      endpoint: github
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+
+  # Build your artifacts / image here.
+
+  - template: templates/ci/azure-pipelines/qbom-steps.yml@qbom
+    parameters:
+      target: $(Build.SourcesDirectory)
+      failOn: vulnerable
