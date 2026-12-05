@@ -1,35 +1,24 @@
 // qbom CBOM scan for Jenkins (declarative pipeline).
-// Requires the Docker Pipeline plugin. Exit code 2 (policy violation) marks
-// the build UNSTABLE; any other non-zero code fails it.
+// Runs on any Linux or macOS agent with curl (or wget) and tar.
+// Exit code 2 (policy violation) marks the build UNSTABLE; any other
+// non-zero code fails it.
 pipeline {
-    agent {
-        docker {
-            // Includes git and CA certificates; works with Jenkins' non-root user.
-            image 'rust:1'
-        }
-    }
+    agent any
 
     parameters {
-        string(name: 'QBOM_REF', defaultValue: 'main', description: 'qbom branch or tag to install')
+        string(name: 'QBOM_VERSION', defaultValue: 'latest', description: 'qbom release tag to install (pin one, e.g. v0.1.0)')
         string(name: 'QBOM_TARGET', defaultValue: '.', description: 'Path to scan')
         choice(name: 'QBOM_FAIL_ON', choices: ['', 'vulnerable', 'weakened'], description: 'Risk level that marks the build unstable')
     }
 
     environment {
-        // Keep cargo state in the workspace: writable by the agent user and
-        // reused between builds unless the workspace is wiped.
-        CARGO_HOME = "${env.WORKSPACE}/.cargo"
-        CARGO_INSTALL_ROOT = "${env.WORKSPACE}/.qbom"
+        QBOM_BIN = "${env.WORKSPACE}/.qbom/bin"
     }
 
     stages {
         stage('Install qbom') {
             steps {
-                sh '''
-                    if [ ! -x "$CARGO_INSTALL_ROOT/bin/qbom" ]; then
-                      cargo install --locked --git https://github.com/willbackslash/qbom --branch "$QBOM_REF" qbom
-                    fi
-                '''
+                sh 'curl -sSfL https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh | sh -s -- -v "$QBOM_VERSION" -b "$QBOM_BIN"'
             }
         }
 
@@ -38,7 +27,7 @@ pipeline {
                 script {
                     def gate = params.QBOM_FAIL_ON ? "--fail-on ${params.QBOM_FAIL_ON}" : ''
                     def rc = sh(
-                        script: "\"\$CARGO_INSTALL_ROOT/bin/qbom\" scan '${params.QBOM_TARGET}' --output cbom.cdx.json --no-color ${gate}",
+                        script: "\"\$QBOM_BIN/qbom\" scan '${params.QBOM_TARGET}' --output cbom.cdx.json ${gate}",
                         returnStatus: true
                     )
                     if (rc == 2) {

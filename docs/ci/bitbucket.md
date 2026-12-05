@@ -1,7 +1,7 @@
 # Bitbucket Pipelines
 
 [`templates/ci/bitbucket/bitbucket-pipelines.yml`](../../templates/ci/bitbucket/bitbucket-pipelines.yml)
-defines a reusable step anchor, `&qbom`, with a custom cache for the qbom build. It runs on
+defines a reusable step anchor, `&qbom`, on the `alpine:3` image. It runs on
 default-branch pushes and on pull requests.
 
 ## Quick start
@@ -22,7 +22,7 @@ Set these as repository or deployment variables, or inline with `export` in a cu
 
 | Variable | Default | Description |
 |---|---|---|
-| `QBOM_REF` | `main` | qbom branch to install. |
+| `QBOM_VERSION` | `latest` | qbom release tag to install. Pin one, e.g. `v0.1.0`. |
 | `QBOM_TARGET` | `.` | Path to scan. |
 | `QBOM_FAIL_ON` | *(unset)* | `vulnerable`, `weakened`, or unset for report-only. |
 
@@ -31,6 +31,5 @@ Dependency-Track) can read it.
 
 ## Notes
 
-- The `qbom` custom cache keeps the build in `.qbom/`. Bitbucket expires caches weekly, so the
-  first run after expiry rebuilds qbom.
+- Installing the prebuilt binary takes a few seconds, so no cache is needed.
 - To scan images, add `services: [docker]` to the step and run `docker save` before the scan.

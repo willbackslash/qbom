@@ -1,6 +1,6 @@
 # GitLab CI/CD
 
-[`templates/ci/gitlab/qbom.gitlab-ci.yml`](../../templates/ci/gitlab/qbom.gitlab-ci.yml) defines:
+[`templates/ci/gitlab/qbom.gitlab-ci.yml`](../../templates/ci/gitlab/qbom.gitlab-ci.yml) defines, on the `alpine:3` image:
 
 - a hidden `.qbom` job that you can extend;
 - a ready-to-run `qbom` job in the `test` stage.
@@ -26,7 +26,7 @@ use `include: local`.
 
 | Variable | Default | Description |
 |---|---|---|
-| `QBOM_REF` | `main` | qbom branch or tag to install. Pin a tag. |
+| `QBOM_VERSION` | `latest` | qbom release tag to install. Pin one, e.g. `v0.1.0`. |
 | `QBOM_TARGET` | `.` | Path to scan. |
 | `QBOM_OUTPUT` | `cbom.cdx.json` | CBOM file name. |
 | `QBOM_FAIL_ON` | `""` | `vulnerable`, `weakened`, or empty. |
@@ -60,7 +60,7 @@ qbom-image:
     QBOM_TARGET: image.tar
     QBOM_OUTPUT: cbom-image.cdx.json
   script:
-    - apt-get update -qq && apt-get install -y -qq skopeo >/dev/null
+    - apk add --no-cache skopeo
     - skopeo copy --src-creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD"
         "docker://$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "oci-archive:image.tar"
     - !reference [.qbom, script]

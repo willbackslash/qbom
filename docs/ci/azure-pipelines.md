@@ -1,12 +1,11 @@
 # Azure Pipelines
 
 [`templates/ci/azure-pipelines/qbom-steps.yml`](../../templates/ci/azure-pipelines/qbom-steps.yml)
-is a reusable **steps template**. It does four things:
+is a reusable **steps template** for Linux and macOS agents. It does three things:
 
-1. Caches the qbom build with `Cache@2`.
-2. Installs qbom.
-3. Runs the scan.
-4. Publishes the CBOM as a pipeline artifact.
+1. Installs qbom with the install script.
+2. Runs the scan.
+3. Publishes the CBOM as a pipeline artifact.
 
 ## Quick start
 
@@ -39,7 +38,7 @@ Alternatively, copy `qbom-steps.yml` into your repository and reference it by lo
 | `target` | `$(Build.SourcesDirectory)` | Path to scan. |
 | `output` | `$(Build.ArtifactStagingDirectory)/cbom.cdx.json` | CBOM path. |
 | `failOn` | `''` | `vulnerable`, `weakened`, or empty. |
-| `qbomRef` | `main` | qbom branch to install. |
+| `qbomVersion` | `latest` | qbom release tag to install. Pin one, e.g. `v0.1.0`. |
 | `artifactName` | `cbom` | Name of the published pipeline artifact. |
 
 To scan more than one target (for example the source tree and an image), include the template
@@ -47,7 +46,6 @@ once per target. Give each include a different `artifactName` and `output`.
 
 ## Notes
 
-- Microsoft-hosted `ubuntu-latest` agents include the Rust toolchain. On self-hosted agents,
-  install Rust first (for example with `rustup`).
+- The template needs `curl`, which Microsoft-hosted Linux and macOS agents include. Windows agents aren't supported by the install script: download the `.zip` release asset instead.
 - To report without blocking, set `continueOnError: true` on the template's scan step: copy the
   template locally and edit it.
