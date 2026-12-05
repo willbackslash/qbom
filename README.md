@@ -124,7 +124,7 @@ These are known gaps in the initial version:
 - A symbol or constant only shows that a binary *can* use an algorithm, not that it does
   at runtime. Each method carries a `qbom:confidence` property.
 - Hard links and symlinks inside image layers are not followed.
-- Binaries that embed crypto signatures as data produce false positives. For example, qbom's own binary reports PQC names and hash/NTT constants from its pattern tables (CI scans it with `--fail-on vulnerable` as a dogfooding check).
+- Any binary that contains algorithm names as text reports them as string-literal findings. qbom's own binary therefore reports the PQC names it prints, all `QUANTUM_SAFE`. Its constant tables are stored as text, so qbom does not detect its own hash or NTT constants. CI scans qbom with `--fail-on weakened` as a dogfooding check.
 - An outer archive that is compressed as a whole is decompressed to a temporary file so it can be seeked.
   Layer tarballs are always streamed.
 

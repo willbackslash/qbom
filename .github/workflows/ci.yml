@@ -15,16 +15,16 @@ jobs:
       - run: cargo test
 
   self-scan:
-    # Dogfooding: qbom scans its own release binary. qbom uses no cryptography,
-    # but its pattern tables (PQC names, hash/NTT constants) show up as findings,
-    # so gate only on quantum-vulnerable algorithms.
+    # Dogfooding: qbom scans its own release binary. qbom uses no cryptography;
+    # the only expected findings are the PQC algorithm names it prints (all
+    # QUANTUM_SAFE), so any weakened or vulnerable finding fails the build.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked
       - name: qbom scans qbom
-        run: ./target/release/qbom scan target/release/qbom --output qbom-self.cdx.json --fail-on vulnerable
+        run: ./target/release/qbom scan target/release/qbom --output qbom-self.cdx.json --fail-on weakened
       - uses: actions/upload-artifact@v4
         if: always()
         with:
