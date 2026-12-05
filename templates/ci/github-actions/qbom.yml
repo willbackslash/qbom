@@ -1,0 +1,63 @@
+# qbom CBOM scan for GitHub Actions.
+# Copy to .github/workflows/qbom.yml in your repository.
+name: qbom
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Scan the repository / build output (binaries, certificates, keys, TLS/SSH configs).
+  filesystem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Build your artifacts here so qbom inspects what you actually ship, e.g.:
+      # - run: make build
+
+      - name: qbom scan
+        id: qbom
+        uses: willbackslash/qbom@main # pin to a release tag or commit SHA
+        with:
+          target: .
+          output: cbom-filesystem.cdx.json
+          fail-on: "" # "vulnerable" or "weakened" to gate the build
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cbom-filesystem
+          path: cbom-filesystem.cdx.json
+
+  # Scan the container image you ship, layer by layer, honouring whiteouts.
+  image:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: app:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t "$IMAGE" .
+
+      - name: Export image
+        run: docker save "$IMAGE" -o image.tar
+
+      - name: qbom scan
+        uses: willbackslash/qbom@main
+        with:
+          target: image.tar
+          output: cbom-image.cdx.json
+          fail-on: vulnerable
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cbom-image
+          path: cbom-image.cdx.json

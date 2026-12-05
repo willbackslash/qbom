@@ -15,6 +15,18 @@ cargo build --release
 ./target/release/qbom algorithms                           # classification table
 ```
 
+## CI/CD integration
+
+There are guides and copy-paste templates for GitHub Actions (a reusable action), GitLab, Jenkins,
+Azure Pipelines, CircleCI and Bitbucket. See [docs/ci](docs/ci/README.md).
+
+```yaml
+- uses: willbackslash/qbom@main
+  with:
+    target: image.tar      # or a directory / binary
+    fail-on: vulnerable    # exit code 2 on quantum-vulnerable crypto
+```
+
 ## What it detects
 
 | Input | Technique |
@@ -112,6 +124,7 @@ These are known gaps in the initial version:
 - A symbol or constant only shows that a binary *can* use an algorithm, not that it does
   at runtime. Each method carries a `qbom:confidence` property.
 - Hard links and symlinks inside image layers are not followed.
+- Any binary that contains algorithm names as text reports them as string-literal findings. qbom's own binary therefore reports the PQC names it prints, all `QUANTUM_SAFE`. Its constant tables are stored as text, so qbom does not detect its own hash or NTT constants. CI scans qbom with `--fail-on weakened` as a dogfooding check.
 - An outer archive that is compressed as a whole is decompressed to a temporary file so it can be seeked.
   Layer tarballs are always streamed.
 

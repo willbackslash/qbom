@@ -13,7 +13,7 @@ mod scanner;
 use algorithms::QuantumRisk;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -102,7 +102,9 @@ fn main() -> ExitCode {
 }
 
 fn run_scan(args: ScanArgs) -> Result<ExitCode> {
-    if args.no_color || args.format == Format::Json {
+    // Plain output in CI logs and pipes unless explicitly forced.
+    let piped = !std::io::stdout().is_terminal() && std::env::var_os("CLICOLOR_FORCE").is_none();
+    if args.no_color || args.format == Format::Json || piped {
         colored::control::set_override(false);
     }
     if let Some(n) = args.threads {

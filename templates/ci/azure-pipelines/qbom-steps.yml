@@ -1,0 +1,47 @@
+# qbom CBOM scan: reusable Azure Pipelines steps template.
+# See azure-pipelines.yml in this folder for how to reference it.
+parameters:
+  - name: target
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: output
+    type: string
+    default: $(Build.ArtifactStagingDirectory)/cbom.cdx.json
+  - name: failOn
+    type: string
+    default: ''
+    values: ['', vulnerable, weakened]
+  - name: qbomRef
+    type: string
+    default: main
+  - name: artifactName
+    type: string
+    default: cbom
+
+steps:
+  - task: Cache@2
+    displayName: Cache qbom
+    inputs:
+      key: 'qbom | "${{ parameters.qbomRef }}" | "$(Agent.OS)"'
+      path: $(Pipeline.Workspace)/.qbom
+
+  - bash: |
+      if [ ! -x "$(Pipeline.Workspace)/.qbom/bin/qbom" ]; then
+        cargo install --locked --git https://github.com/willbackslash/qbom \
+          --branch "${{ parameters.qbomRef }}" --root "$(Pipeline.Workspace)/.qbom" qbom
+      fi
+      echo "##vso[task.prependpath]$(Pipeline.Workspace)/.qbom/bin"
+    displayName: Install qbom
+
+  - bash: |
+      gate=""
+      if [ -n "${{ parameters.failOn }}" ]; then gate="--fail-on ${{ parameters.failOn }}"; fi
+      qbom scan "${{ parameters.target }}" --output "${{ parameters.output }}" --no-color $gate
+    displayName: qbom CBOM scan
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish CBOM
+    condition: always()
+    inputs:
+      targetPath: ${{ parameters.output }}
+      artifact: ${{ parameters.artifactName }}

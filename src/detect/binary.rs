@@ -395,24 +395,43 @@ struct Scanner {
     patterns: Vec<Pattern>,
 }
 
-fn u32s_le(v: &[u32]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+// Constant tables are written as *text* (hex words / decimal integers) and
+// converted to bytes at runtime. Written as numeric arrays, the compiler would
+// store the exact byte patterns in qbom's own binary, making qbom detect
+// itself (e.g. a spurious MD5 finding from the MD5 T table).
+
+#[derive(Clone, Copy)]
+enum Endian {
+    Little,
+    Big,
 }
-fn u32s_be(v: &[u32]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_be_bytes()).collect()
+
+/// Parse whitespace-separated hex words of `width` bytes.
+fn words(text: &str, width: usize, endian: Endian) -> Vec<u8> {
+    text.split_whitespace()
+        .flat_map(|w| {
+            let v = u64::from_str_radix(w, 16).expect("valid hex word");
+            let be = &v.to_be_bytes()[8 - width..];
+            let mut bytes = be.to_vec();
+            if let Endian::Little = endian {
+                bytes.reverse();
+            }
+            bytes
+        })
+        .collect()
 }
-fn u64s_le(v: &[u64]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+
+/// Parse whitespace-separated signed decimal integers as little-endian
+/// two's-complement values of `width` bytes.
+fn ints_le(text: &str, width: usize) -> Vec<u8> {
+    text.split_whitespace()
+        .flat_map(|w| {
+            let v: i64 = w.parse().expect("valid integer");
+            v.to_le_bytes()[..width].to_vec()
+        })
+        .collect()
 }
-fn u64s_be(v: &[u64]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_be_bytes()).collect()
-}
-fn i16s_le(v: &[i16]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
-fn i32s_le(v: &[i32]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
+
 fn hex(s: &str) -> Vec<u8> {
     (0..s.len())
         .step_by(2)
@@ -422,17 +441,12 @@ fn hex(s: &str) -> Vec<u8> {
 
 /// Well-known constants: (name, algorithm id, bytes).
 fn constants() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    let sha256_k = [0x428a2f98u32, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5];
-    let sha512_k = [0x428a2f98d728ae22u64, 0x7137449123ef65cd];
-    let sha1_iv = [
-        0x67452301u32,
-        0xefcdab89,
-        0x98badcfe,
-        0x10325476,
-        0xc3d2e1f0,
-    ];
-    let md5_t = [0xd76aa478u32, 0xe8c7b756, 0x242070db, 0xc1bdceee];
-    let sha384_iv = [0xcbbb9d5dc1059ed8u64, 0x629a292a367cd507];
+    use Endian::{Big, Little};
+    const SHA256_K: &str = "428a2f98 71374491 b5c0fbcf e9b5dba5";
+    const SHA512_K: &str = "428a2f98d728ae22 7137449123ef65cd";
+    const SHA384_IV: &str = "cbbb9d5dc1059ed8 629a292a367cd507";
+    const SHA1_IV: &str = "67452301 efcdab89 98badcfe 10325476 c3d2e1f0";
+    const MD5_T: &str = "d76aa478 e8c7b756 242070db c1bdceee";
     vec![
         ("AES S-box", "AES", hex("637c777bf26b6fc53001672bfed7ab76")),
         (
@@ -440,16 +454,24 @@ fn constants() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "AES",
             hex("52096ad53036a538bf40a39e81f3d7fb"),
         ),
-        ("SHA-256 K table (LE)", "SHA-256", u32s_le(&sha256_k)),
-        ("SHA-256 K table (BE)", "SHA-256", u32s_be(&sha256_k)),
-        ("SHA-512 K table (LE)", "SHA-512", u64s_le(&sha512_k)),
-        ("SHA-512 K table (BE)", "SHA-512", u64s_be(&sha512_k)),
-        ("SHA-384 IV (LE)", "SHA-384", u64s_le(&sha384_iv)),
-        ("SHA-384 IV (BE)", "SHA-384", u64s_be(&sha384_iv)),
-        ("SHA-1 IV (LE)", "SHA-1", u32s_le(&sha1_iv)),
-        ("SHA-1 IV (BE)", "SHA-1", u32s_be(&sha1_iv)),
-        ("MD5 T table (LE)", "MD5", u32s_le(&md5_t)),
-        ("MD5 T table (BE)", "MD5", u32s_be(&md5_t)),
+        (
+            "SHA-256 K table (LE)",
+            "SHA-256",
+            words(SHA256_K, 4, Little),
+        ),
+        ("SHA-256 K table (BE)", "SHA-256", words(SHA256_K, 4, Big)),
+        (
+            "SHA-512 K table (LE)",
+            "SHA-512",
+            words(SHA512_K, 8, Little),
+        ),
+        ("SHA-512 K table (BE)", "SHA-512", words(SHA512_K, 8, Big)),
+        ("SHA-384 IV (LE)", "SHA-384", words(SHA384_IV, 8, Little)),
+        ("SHA-384 IV (BE)", "SHA-384", words(SHA384_IV, 8, Big)),
+        ("SHA-1 IV (LE)", "SHA-1", words(SHA1_IV, 4, Little)),
+        ("SHA-1 IV (BE)", "SHA-1", words(SHA1_IV, 4, Big)),
+        ("MD5 T table (LE)", "MD5", words(MD5_T, 4, Little)),
+        ("MD5 T table (BE)", "MD5", words(MD5_T, 4, Big)),
         (
             "P-256 curve b",
             "ECDSA-P256",
@@ -475,19 +497,17 @@ fn constants() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         (
             "Kyber/ML-KEM NTT zetas",
             "ML-KEM",
-            i16s_le(&[2285, 2571, 2970, 1812, 1493, 1422, 287, 202]),
+            ints_le("2285 2571 2970 1812 1493 1422 287 202", 2),
         ),
         (
             "Kyber/ML-KEM NTT zetas (signed)",
             "ML-KEM",
-            i16s_le(&[-1044, -758, -359, -1517, 1493, 1422, 287, 202]),
+            ints_le("-1044 -758 -359 -1517 1493 1422 287 202", 2),
         ),
         (
             "Dilithium/ML-DSA NTT zetas",
             "ML-DSA",
-            i32s_le(&[
-                0, 25847, -2608894, -518909, 237124, -777960, -876248, 466468,
-            ]),
+            ints_le("0 25847 -2608894 -518909 237124 -777960 -876248 466468", 4),
         ),
     ]
 }
@@ -911,6 +931,27 @@ fn rust_crate_findings(crates: &BTreeMap<String, String>, loc: &Location) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_constants_match_numeric_encoding() {
+        let md5: Vec<u8> = [0xd76aa478u32, 0xe8c7b756]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        assert_eq!(words("d76aa478 e8c7b756", 4, Endian::Little), md5);
+        let k: Vec<u8> = [0x428a2f98d728ae22u64]
+            .iter()
+            .flat_map(|x| x.to_be_bytes())
+            .collect();
+        assert_eq!(words("428a2f98d728ae22", 8, Endian::Big), k);
+        let z: Vec<u8> = [-1044i16, 2285]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        assert_eq!(ints_le("-1044 2285", 2), z);
+        let d: Vec<u8> = [-2608894i32].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(ints_le("-2608894", 4), d);
+    }
 
     #[test]
     fn symbols() {
