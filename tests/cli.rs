@@ -56,6 +56,23 @@ fn tar_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
     b.into_inner().unwrap()
 }
 
+/// Layer tar where `link` is a hard link to `target` (as Docker exports a
+/// `cp` + `ln` done in the same RUN).
+fn tar_with_hardlink(target: &str, data: &[u8], link: &str) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(data.len() as u64);
+    h.set_mode(0o644);
+    h.set_cksum();
+    b.append_data(&mut h, target, data).unwrap();
+    let mut l = tar::Header::new_gnu();
+    l.set_entry_type(tar::EntryType::Link);
+    l.set_size(0);
+    l.set_mode(0o644);
+    b.append_link(&mut l, link, target).unwrap();
+    b.into_inner().unwrap()
+}
+
 fn gzip(data: &[u8]) -> Vec<u8> {
     let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     e.write_all(data).unwrap();
@@ -258,4 +275,38 @@ fn fail_on_gate_and_output_file() {
     std::fs::write(&cfg, b"Ciphers aes256-gcm@openssh.com\n").unwrap();
     let (code, _) = qbom(&["scan", cfg.to_str().unwrap(), "--fail-on", "weakened"]);
     assert_eq!(code, 0);
+}
+
+#[test]
+fn hard_link_survives_deleted_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let cert = std::fs::read(fixture("ecp384.pem")).unwrap();
+    let layer0 = tar_with_hardlink("opt/certs/ec.pem", &cert, "opt/linked-ec.pem");
+    let layer1 = tar_bytes(&[("opt/certs/.wh.ec.pem", b"")]);
+    let manifest = br#"[{"Layers":["l0/layer.tar","l1/layer.tar"]}]"#;
+    let outer = tar_bytes(&[
+        ("manifest.json", manifest),
+        ("l0/layer.tar", &layer0),
+        ("l1/layer.tar", &layer1),
+    ]);
+    let path = dir.path().join("image.tar");
+    std::fs::write(&path, outer).unwrap();
+    let bom = scan_json(&path);
+    let certs = components(&bom, "certificate");
+    assert_eq!(
+        certs.len(),
+        1,
+        "the certificate is still reachable through the hard link"
+    );
+    let locations: Vec<&str> = certs[0]["evidence"]["occurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["location"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        locations,
+        vec!["/opt/linked-ec.pem"],
+        "deleted name must not be reported"
+    );
 }

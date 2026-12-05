@@ -171,25 +171,51 @@ fn consider(
     stats: &mut ScanStats,
     sink: &mut Sink,
 ) -> Result<()> {
+    consider_many(r, size, vec![loc], opts, stats, sink)
+}
+
+/// Like [`consider`], for content that exists under several names (hard
+/// links). The content is read once; each name is classified on its own,
+/// since config files are recognised by name.
+fn consider_many(
+    r: &mut dyn Read,
+    size: u64,
+    locs: Vec<Location>,
+    opts: &IngestOptions,
+    stats: &mut ScanStats,
+    sink: &mut Sink,
+) -> Result<()> {
     let mut head = vec![0u8; SNIFF_LEN.min(size as usize)];
     let n = read_full(r, &mut head)?;
     head.truncate(n);
-    let Some(kind) = classify::classify(&loc.path, &head) else {
+    let selected: Vec<(Location, FileKind)> = locs
+        .into_iter()
+        .filter_map(|loc| classify::classify(&loc.path, &head).map(|k| (loc, k)))
+        .collect();
+    if selected.is_empty() {
         return Ok(());
-    };
+    }
     if size > opts.max_file_size {
-        stats.files_skipped_too_large += 1;
+        stats.files_skipped_too_large += selected.len() as u64;
         return Ok(());
     }
     let mut data = head;
     data.reserve(size as usize - data.len().min(size as usize));
     r.take(opts.max_file_size).read_to_end(&mut data)?;
-    stats.files_analyzed += 1;
-    sink(VirtualFile {
-        location: loc,
-        kind,
-        data,
-    });
+    let last = selected.len() - 1;
+    for (idx, (location, kind)) in selected.into_iter().enumerate() {
+        stats.files_analyzed += 1;
+        let data = if idx == last {
+            std::mem::take(&mut data)
+        } else {
+            data.clone()
+        };
+        sink(VirtualFile {
+            location,
+            kind,
+            data,
+        });
+    }
     Ok(())
 }
 
@@ -342,7 +368,7 @@ fn ingest_tar(
         }
         None => {
             let reader: Box<dyn Read> = Box::new(BufReader::new(File::open(path)?));
-            walk_tar(reader, None, opts, stats, sink, |_, _| true)?;
+            walk_tar(reader, None, opts, stats, sink, |p| vec![p.to_string()])?;
             Ok(TargetKind::Archive)
         }
     }
@@ -426,8 +452,9 @@ fn ingest_image(
         .collect::<Result<_>>()?;
     stats.layers = members.len() as u64;
 
-    // Pass 1: build the merged view, honouring whiteouts.
+    // Pass 1: build the merged view, honouring whiteouts, and record hard links.
     let mut map = LayerMap::new();
+    let mut links: Vec<(usize, String, String)> = Vec::new();
     for (i, m) in members.iter().enumerate() {
         let mut archive = tar::Archive::new(open_layer(path, *m)?);
         for entry in archive.entries()? {
@@ -436,14 +463,21 @@ fn ingest_image(
             if p.is_empty() {
                 continue;
             }
-            let is_dir = entry.header().entry_type().is_dir();
-            if apply_layer_entry(&mut map, i, &p, is_dir) {
+            let entry_type = entry.header().entry_type();
+            if entry_type == tar::EntryType::Link
+                && let Some(target) = entry.link_name()?
+            {
+                links.push((i, p.clone(), normalize(&target.to_string_lossy())));
+            }
+            if apply_layer_entry(&mut map, i, &p, entry_type.is_dir()) {
                 stats.whiteouts_applied += 1;
             }
         }
     }
+    let aliases = hardlink_aliases(&map, links);
 
-    // Pass 2: stream each layer again and inspect only surviving files.
+    // Pass 2: stream each layer again and inspect only surviving files, plus
+    // surviving hard links whose original name did not survive.
     for (i, m) in members.iter().enumerate() {
         let label = layer_label(&layers[i]);
         walk_tar(
@@ -452,10 +486,37 @@ fn ingest_image(
             opts,
             stats,
             sink,
-            |p, _| map.get(p) == Some(&i),
+            |p| {
+                let mut names = Vec::new();
+                if map.get(p) == Some(&i) {
+                    names.push(p.to_string());
+                }
+                if let Some(links) = aliases.get(&(i, p.to_string())) {
+                    names.extend(links.iter().cloned());
+                }
+                names
+            },
         )?;
     }
     Ok(())
+}
+
+/// Hard links that must be inspected under their own name: the link survives
+/// in the final image but its target (the tar entry holding the content, in
+/// the same layer) was deleted or replaced by an upper layer. Links whose
+/// target survives need nothing extra: the content is inspected under the
+/// target's name. Keyed by (layer, target path).
+pub fn hardlink_aliases(
+    map: &LayerMap,
+    links: Vec<(usize, String, String)>,
+) -> HashMap<(usize, String), Vec<String>> {
+    let mut aliases: HashMap<(usize, String), Vec<String>> = HashMap::new();
+    for (layer, link, target) in links {
+        if map.get(&link) == Some(&layer) && map.get(&target) != Some(&layer) {
+            aliases.entry((layer, target)).or_default().push(link);
+        }
+    }
+    aliases
 }
 
 fn walk_tar(
@@ -464,7 +525,7 @@ fn walk_tar(
     opts: &IngestOptions,
     stats: &mut ScanStats,
     sink: &mut Sink,
-    keep: impl Fn(&str, u64) -> bool,
+    names_for: impl Fn(&str) -> Vec<String>,
 ) -> Result<()> {
     let mut archive = tar::Archive::new(reader);
     for entry in archive.entries()? {
@@ -473,25 +534,30 @@ fn walk_tar(
             continue;
         }
         let p = normalize(&entry.path()?.to_string_lossy());
-        let size = entry.size();
-        if p.is_empty() || !keep(&p, size) {
+        if p.is_empty() {
             continue;
         }
         let base = p.rsplit('/').next().unwrap_or(&p);
         if base.starts_with(".wh.") {
             continue;
         }
-        stats.files_seen += 1;
-        let path = if layer.is_some() {
-            format!("/{p}")
-        } else {
-            p.clone()
-        };
-        let loc = Location {
-            path,
-            layer: layer.map(str::to_string),
-        };
-        if consider(&mut entry, size, loc, opts, stats, sink).is_err() {
+        let locs: Vec<Location> = names_for(&p)
+            .into_iter()
+            .map(|name| Location {
+                path: if layer.is_some() {
+                    format!("/{name}")
+                } else {
+                    name
+                },
+                layer: layer.map(str::to_string),
+            })
+            .collect();
+        if locs.is_empty() {
+            continue;
+        }
+        stats.files_seen += locs.len() as u64;
+        let size = entry.size();
+        if consider_many(&mut entry, size, locs, opts, stats, sink).is_err() {
             stats.errors += 1;
         }
     }
@@ -551,6 +617,35 @@ mod tests {
         apply_layer_entry(&mut m, 0, "opt/app2", false);
         apply_layer_entry(&mut m, 1, "opt/.wh.app", false);
         assert_eq!(m.keys().collect::<Vec<_>>(), vec!["opt/app2"]);
+    }
+
+    #[test]
+    fn hardlink_aliases_only_when_target_is_gone() {
+        let mut m = LayerMap::new();
+        // Layer 0: four files, each with a hard link.
+        for f in ["a", "b", "c", "d"] {
+            apply_layer_entry(&mut m, 0, &format!("orig/{f}"), false);
+            apply_layer_entry(&mut m, 0, &format!("link/{f}"), false);
+        }
+        apply_layer_entry(&mut m, 1, "orig/.wh.a", false); // target deleted
+        apply_layer_entry(&mut m, 1, "orig/c", false); // target replaced
+        apply_layer_entry(&mut m, 1, "link/.wh.d", false); // link deleted
+        apply_layer_entry(&mut m, 1, "orig/.wh.d", false);
+        let links = ["a", "b", "c", "d"]
+            .iter()
+            .map(|f| (0, format!("link/{f}"), format!("orig/{f}")))
+            .collect();
+        let aliases = hardlink_aliases(&m, links);
+        let mut got: Vec<_> = aliases.into_iter().collect();
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ((0, "orig/a".to_string()), vec!["link/a".to_string()]),
+                ((0, "orig/c".to_string()), vec!["link/c".to_string()]),
+            ],
+            "b keeps its target; d's link is deleted"
+        );
     }
 
     #[test]

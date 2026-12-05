@@ -123,7 +123,7 @@ These are known gaps in the initial version:
 - Java (`.jar` / `.class`), Python and other interpreted ecosystems are not inspected yet.
 - A symbol or constant only shows that a binary *can* use an algorithm, not that it does
   at runtime. Each method carries a `qbom:confidence` property.
-- Hard links and symlinks inside image layers are not followed.
+- Symlinks inside image layers are not followed: the file they point to is inspected under its own path. Hard links are handled, including a link whose original name is deleted or replaced in a later layer.
 - Any binary that contains algorithm names as text reports them as string-literal findings. qbom's own binary therefore reports the PQC names it prints, all `QUANTUM_SAFE`. Its constant tables are stored as text, so qbom does not detect its own hash or NTT constants. CI scans qbom with `--fail-on weakened` as a dogfooding check.
 - An outer archive that is compressed as a whole is decompressed to a temporary file so it can be seeked.
   Layer tarballs are always streamed.
