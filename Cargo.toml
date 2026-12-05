@@ -2,7 +2,15 @@
 name = "qbom"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.89"
 description = "Quantum Bill of Materials: CycloneDX 1.6 CBOM generator and PQC readiness scanner"
+license = "Apache-2.0"
+repository = "https://github.com/willbackslash/qbom"
+homepage = "https://github.com/willbackslash/qbom"
+readme = "README.md"
+keywords = ["cbom", "cyclonedx", "post-quantum", "cryptography", "sbom"]
+categories = ["command-line-utilities", "cryptography", "development-tools"]
+exclude = [".github/", "templates/", "docs/", "action.yml"]
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
@@ -27,3 +35,4 @@ tempfile = "3"
 [profile.release]
 lto = "thin"
 codegen-units = 4
+strip = true

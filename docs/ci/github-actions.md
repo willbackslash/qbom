@@ -1,14 +1,20 @@
 # GitHub Actions
 
-The qbom repository is a reusable GitHub Action ([`action.yml`](../../action.yml)). It builds
-qbom on the runner (cached between runs), scans a target, writes the CBOM and adds the readiness
-verdict to the job summary.
+The qbom repository is a reusable GitHub Action ([`action.yml`](../../action.yml)). It installs
+qbom, scans a target, writes the CBOM and adds the readiness verdict to the job summary.
+
+How the action installs qbom depends on how you reference it:
+
+- **Pinned to a release tag** (`willbackslash/qbom@v0.1.0`), or with the `version` input set: it
+  downloads the verified prebuilt binary, which takes a few seconds.
+- **Pinned to a branch or commit**: it builds qbom from source with the runner's Rust toolchain
+  (about a minute) and caches the result.
 
 ## Quick start
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: willbackslash/qbom@main   # pin a tag or commit SHA
+- uses: willbackslash/qbom@v0.1.0
   with:
     target: .
     fail-on: vulnerable
@@ -27,6 +33,7 @@ the CBOMs as artifacts, copy
 | `output` | `cbom.cdx.json` | Where to write the CycloneDX CBOM. |
 | `fail-on` | `""` | `vulnerable`, `weakened`, or empty for report-only. |
 | `max-file-size` | `512` | Skip files larger than this many MiB. |
+| `version` | *(the action's tag)* | qbom release to download, e.g. `v0.1.0`. |
 | `args` | `""` | Extra arguments for `qbom scan`. |
 
 ## Outputs
@@ -39,7 +46,7 @@ the CBOMs as artifacts, copy
 Use the outputs in later steps:
 
 ```yaml
-- uses: willbackslash/qbom@main
+- uses: willbackslash/qbom@v0.1.0
   id: qbom
   with:
     target: image.tar
@@ -52,14 +59,13 @@ Use the outputs in later steps:
 ```yaml
 - run: docker build -t app:${{ github.sha }} .
 - run: docker save app:${{ github.sha }} -o image.tar
-- uses: willbackslash/qbom@main
+- uses: willbackslash/qbom@v0.1.0
   with:
     target: image.tar
 ```
 
 ## Notes
 
-- The action uses the runner's preinstalled Rust toolchain and needs `jq`. Both ship on
-  GitHub-hosted Ubuntu and macOS runners.
+- The action needs `jq`, and `curl` for downloads. Both ship on GitHub-hosted runners. On Windows runners it always builds from source.
 - `fail-on` makes the step exit with code `2`. To report without blocking, add
   `continue-on-error: true` to the step.

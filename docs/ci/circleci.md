@@ -1,7 +1,7 @@
 # CircleCI
 
 [`templates/ci/circleci/config.yml`](../../templates/ci/circleci/config.yml) defines a
-parameterized `qbom` job on the `cimg/rust` image. It caches the qbom build and stores the CBOM
+parameterized `qbom` job on the `cimg/base` image. It installs the prebuilt binary and stores the CBOM
 as a build artifact.
 
 ## Quick start
@@ -24,13 +24,12 @@ workflows:
 
 | Parameter | Level | Default | Description |
 |---|---|---|---|
-| `qbom-ref` | pipeline | `main` | qbom branch to install. It is also the cache key. |
+| `qbom-version` | pipeline | `latest` | qbom release tag to install. Pin one, e.g. `v0.1.0`. |
 | `target` | job | `.` | Path to scan. |
 | `fail-on` | job | `""` | `vulnerable`, `weakened`, or empty. |
 
 ## Notes
 
-- The cache is keyed on `qbom-ref`. Bump or pin it to pick up new qbom versions.
 - To pass build output from an earlier job, use `persist_to_workspace` in that job and
   `attach_workspace` before the scan step.
 - For images, use a `machine` executor or `setup_remote_docker`, run `docker save` to create

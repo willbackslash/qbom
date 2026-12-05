@@ -15,27 +15,41 @@ This folder has one guide per provider. Each guide comes with a ready-to-use tem
 
 Each template follows the same four steps:
 
-1. Install `qbom` and cache the binary.
+1. Install `qbom` (a prebuilt static binary, a few seconds).
 2. Scan a path or a container image archive.
 3. Store the CBOM as a build artifact.
 4. Optionally fail the build based on quantum risk.
 
 ## Installing qbom
 
-No prebuilt release binaries are published yet, so the templates build qbom from source with
-the Rust toolchain:
+Each [GitHub Release](https://github.com/willbackslash/qbom/releases) publishes prebuilt
+binaries:
+
+| Platform | Asset |
+|---|---|
+| Linux x86_64 / arm64 (static, works on any distro including Alpine) | `qbom-x86_64-unknown-linux-musl.tar.gz`, `qbom-aarch64-unknown-linux-musl.tar.gz` |
+| macOS Intel / Apple Silicon | `qbom-x86_64-apple-darwin.tar.gz`, `qbom-aarch64-apple-darwin.tar.gz` |
+| Windows x86_64 | `qbom-x86_64-pc-windows-msvc.zip` |
+
+Each asset has a `.sha256` file, and every release has a combined `SHA256SUMS`. The templates
+use the install script, which detects the platform, downloads the matching asset and verifies its
+checksum before installing:
 
 ```bash
-cargo install --locked --git https://github.com/willbackslash/qbom --branch main qbom
+curl -sSfL https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh | sh -s -- -v v0.1.0 -b /usr/local/bin
 ```
 
-- The first build takes about a minute. Every template caches the installed binary, so later
-  runs skip the build.
-- For reproducible pipelines, pin a tag (`--tag v0.1.0`) or a commit (`--rev <sha>`) instead of
-  `--branch main`. Each template exposes this as a `QBOM_REF`-style variable.
-- To install somewhere other than `~/.cargo/bin`, use `--root <dir>` or set `CARGO_INSTALL_ROOT`.
-- The `rust:1` image (and GitHub, Azure and CircleCI runners) already includes `cargo`, `git` and
-  CA certificates.
+- `-v` selects the release (default `latest`), and `-b` the install directory (default
+  `~/.local/bin`). The environment variables `QBOM_VERSION` and `QBOM_BINDIR` do the same.
+- The script needs `curl` or `wget`, plus `tar` and `sha256sum` or `shasum`. It runs under any
+  POSIX `sh`.
+- **Pin a version** (`-v v0.1.0`) for reproducible pipelines. Each template exposes it as a
+  `QBOM_VERSION`-style variable that defaults to `latest`.
+- On Windows, or to build from source, use Cargo instead (about a minute):
+
+  ```bash
+  cargo install --locked --git https://github.com/willbackslash/qbom --tag v0.1.0 qbom
+  ```
 
 ## Exit codes and gating
 

@@ -8,6 +8,22 @@ use crate::classify::FileKind;
 use crate::ingest::VirtualFile;
 use crate::model::{Asset, Finding, Method};
 
+thread_local! {
+    static IN_ANALYSIS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Install a panic hook that stays silent for parser panics caught inside
+/// [`analyze`] (malformed input), but reports any other panic normally so real
+/// bugs are never hidden.
+pub fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !IN_ANALYSIS.with(|f| f.get()) {
+            default(info);
+        }
+    }));
+}
+
 /// Run the engine matching the file kind. Never panics: a malformed file that
 /// trips a parser bug yields no findings instead of aborting the scan.
 pub fn analyze(file: &VirtualFile) -> Vec<Finding> {
@@ -20,7 +36,9 @@ pub fn analyze(file: &VirtualFile) -> Vec<Finding> {
         }
         FileKind::Config(c) => config::inspect(&file.data, c, &file.location),
     };
+    IN_ANALYSIS.with(|f| f.set(true));
     let findings = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_default();
+    IN_ANALYSIS.with(|f| f.set(false));
     with_derived(findings)
 }
 

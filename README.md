@@ -6,13 +6,31 @@ filesystems. It produces a **Cryptography Bill of Materials (CBOM)** in
 
 It never executes the target. Every check reads static bytes only.
 
+## Install
+
+Prebuilt static binaries for Linux (x86_64, arm64), macOS (Intel, Apple Silicon) and Windows are
+published on [GitHub Releases](https://github.com/willbackslash/qbom/releases). On Linux and
+macOS, the install script downloads the right binary and verifies its checksum:
+
 ```bash
-cargo build --release
-./target/release/qbom scan /usr/bin/myservice
-./target/release/qbom scan image.tar -o cbom.json          # docker save / OCI layout
-./target/release/qbom scan ./rootfs --format json > cbom.json
-./target/release/qbom scan image.tar --fail-on vulnerable  # CI gate, exits 2
-./target/release/qbom algorithms                           # classification table
+curl -sSfL https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh | sh
+```
+
+To pin a version, use `sh -s -- -v v0.1.0`; to choose the install directory, add `-b /usr/local/bin`.
+To build from source instead, with Rust 1.89 or later:
+
+```bash
+cargo install --locked --git https://github.com/willbackslash/qbom qbom
+```
+
+## Usage
+
+```bash
+qbom scan /usr/bin/myservice
+qbom scan image.tar -o cbom.json          # docker save / OCI layout
+qbom scan ./rootfs --format json > cbom.json
+qbom scan image.tar --fail-on vulnerable  # CI gate, exits 2
+qbom algorithms                           # classification table
 ```
 
 ## CI/CD integration
@@ -21,7 +39,7 @@ There are guides and copy-paste templates for GitHub Actions (a reusable action)
 Azure Pipelines, CircleCI and Bitbucket. See [docs/ci](docs/ci/README.md).
 
 ```yaml
-- uses: willbackslash/qbom@main
+- uses: willbackslash/qbom@v0.1.0
   with:
     target: image.tar      # or a directory / binary
     fail-on: vulnerable    # exit code 2 on quantum-vulnerable crypto
@@ -135,3 +153,7 @@ cargo test     # unit tests + end-to-end tests (synthetic docker/OCI images)
 ```
 
 The test certificates and keys in `tests/fixtures` were generated for testing only.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

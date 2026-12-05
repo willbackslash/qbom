@@ -113,8 +113,8 @@ fn run_scan(args: ScanArgs) -> Result<ExitCode> {
             .build_global()
             .ok();
     }
-    // Parser panics on hostile input are caught per file; keep stderr clean.
-    std::panic::set_hook(Box::new(|_| {}));
+    // Parser panics on hostile input are caught per file and kept off stderr.
+    detect::install_panic_hook();
 
     let opts = ingest::IngestOptions {
         max_file_size: args.max_file_size.saturating_mul(1024 * 1024),

@@ -9,31 +9,21 @@
 # QBOM_FAIL_ON, etc. in your own `qbom:` job or extend `.qbom` for more jobs.
 
 variables:
-  QBOM_REF: main                 # git branch/tag of qbom to install; pin a tag
+  QBOM_VERSION: latest           # release tag to install; pin one, e.g. v0.1.0
   QBOM_TARGET: .                 # path to scan
   QBOM_OUTPUT: cbom.cdx.json
   QBOM_FAIL_ON: ""               # "vulnerable", "weakened" or "" (report only)
   QBOM_ARGS: ""
 
 .qbom:
-  image: rust:1  # includes git and CA certificates
-  variables:
-    CARGO_INSTALL_ROOT: $CI_PROJECT_DIR/.qbom
-  cache:
-    key: qbom-$QBOM_REF
-    paths:
-      - .qbom/
+  image: alpine:3
   before_script:
-    - |
-      if [ ! -x .qbom/bin/qbom ]; then
-        cargo install --locked --git https://github.com/willbackslash/qbom --branch "$QBOM_REF" qbom
-      fi
-    - export PATH="$CI_PROJECT_DIR/.qbom/bin:$PATH"
+    - wget -qO- https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh | sh -s -- -v "$QBOM_VERSION" -b /usr/local/bin
   script:
     - |
       gate=""
       if [ -n "$QBOM_FAIL_ON" ]; then gate="--fail-on $QBOM_FAIL_ON"; fi
-      qbom scan "$QBOM_TARGET" --output "$QBOM_OUTPUT" --no-color $gate $QBOM_ARGS
+      qbom scan "$QBOM_TARGET" --output "$QBOM_OUTPUT" $gate $QBOM_ARGS
   artifacts:
     when: always
     paths:
@@ -57,7 +47,7 @@ qbom:
 #     QBOM_OUTPUT: cbom-image.cdx.json
 #     QBOM_FAIL_ON: vulnerable
 #   script:
-#     - apt-get update -qq && apt-get install -y -qq skopeo >/dev/null
+#     - apk add --no-cache skopeo
 #     - skopeo copy --src-creds "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD"
 #         "docker://$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "oci-archive:image.tar"
 #     - !reference [.qbom, script]

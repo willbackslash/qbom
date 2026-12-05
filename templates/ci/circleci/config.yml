@@ -2,14 +2,14 @@
 version: 2.1
 
 parameters:
-  qbom-ref:
+  qbom-version:
     type: string
-    default: main
+    default: latest # pin a release tag, e.g. v0.1.0
 
 jobs:
   qbom:
     docker:
-      - image: cimg/rust:1.85
+      - image: cimg/base:current
     parameters:
       target:
         type: string
@@ -20,27 +20,18 @@ jobs:
         default: ""
     steps:
       - checkout
-      - restore_cache:
-          keys:
-            - qbom-<< pipeline.parameters.qbom-ref >>
       - run:
           name: Install qbom
           command: |
-            if [ ! -x ~/.qbom/bin/qbom ]; then
-              cargo install --locked --git https://github.com/willbackslash/qbom \
-                --branch << pipeline.parameters.qbom-ref >> --root ~/.qbom qbom
-            fi
-      - save_cache:
-          key: qbom-<< pipeline.parameters.qbom-ref >>
-          paths:
-            - ~/.qbom
+            curl -sSfL https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh \
+              | sh -s -- -v "<< pipeline.parameters.qbom-version >>" -b ~/bin
       - run:
           name: qbom CBOM scan
           command: |
             gate=""
             if [ -n "<< parameters.fail-on >>" ]; then gate="--fail-on << parameters.fail-on >>"; fi
             mkdir -p /tmp/cbom
-            ~/.qbom/bin/qbom scan "<< parameters.target >>" --output /tmp/cbom/cbom.cdx.json --no-color $gate
+            ~/bin/qbom scan "<< parameters.target >>" --output /tmp/cbom/cbom.cdx.json $gate
       - store_artifacts:
           path: /tmp/cbom
 

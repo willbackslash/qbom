@@ -14,6 +14,14 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+  msrv:
+    # Keep the `rust-version` declared in Cargo.toml truthful.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - run: cargo build --locked
+
   self-scan:
     # Dogfooding: qbom scans its own release binary. qbom uses no cryptography;
     # the only expected findings are the PQC algorithm names it prints (all

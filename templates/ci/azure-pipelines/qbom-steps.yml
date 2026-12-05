@@ -1,4 +1,4 @@
-# qbom CBOM scan: reusable Azure Pipelines steps template.
+# qbom CBOM scan: reusable Azure Pipelines steps template (Linux/macOS agents).
 # See azure-pipelines.yml in this folder for how to reference it.
 parameters:
   - name: target
@@ -11,32 +11,24 @@ parameters:
     type: string
     default: ''
     values: ['', vulnerable, weakened]
-  - name: qbomRef
+  - name: qbomVersion
     type: string
-    default: main
+    default: latest
   - name: artifactName
     type: string
     default: cbom
 
 steps:
-  - task: Cache@2
-    displayName: Cache qbom
-    inputs:
-      key: 'qbom | "${{ parameters.qbomRef }}" | "$(Agent.OS)"'
-      path: $(Pipeline.Workspace)/.qbom
-
   - bash: |
-      if [ ! -x "$(Pipeline.Workspace)/.qbom/bin/qbom" ]; then
-        cargo install --locked --git https://github.com/willbackslash/qbom \
-          --branch "${{ parameters.qbomRef }}" --root "$(Pipeline.Workspace)/.qbom" qbom
-      fi
-      echo "##vso[task.prependpath]$(Pipeline.Workspace)/.qbom/bin"
+      curl -sSfL https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh \
+        | sh -s -- -v "${{ parameters.qbomVersion }}" -b "$(Agent.ToolsDirectory)/qbom"
+      echo "##vso[task.prependpath]$(Agent.ToolsDirectory)/qbom"
     displayName: Install qbom
 
   - bash: |
       gate=""
       if [ -n "${{ parameters.failOn }}" ]; then gate="--fail-on ${{ parameters.failOn }}"; fi
-      qbom scan "${{ parameters.target }}" --output "${{ parameters.output }}" --no-color $gate
+      qbom scan "${{ parameters.target }}" --output "${{ parameters.output }}" $gate
     displayName: qbom CBOM scan
 
   - task: PublishPipelineArtifact@1

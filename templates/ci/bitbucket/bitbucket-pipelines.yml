@@ -1,22 +1,14 @@
 # qbom CBOM scan for Bitbucket Pipelines. Merge into bitbucket-pipelines.yml.
-image: rust:1  # includes git and CA certificates
+image: alpine:3
 
 definitions:
-  caches:
-    qbom: .qbom
   steps:
     - step: &qbom
         name: qbom CBOM scan
-        caches:
-          - qbom
         script:
-          - export QBOM_REF=${QBOM_REF:-main}
-          - |
-            if [ ! -x .qbom/bin/qbom ]; then
-              cargo install --locked --git https://github.com/willbackslash/qbom --branch "$QBOM_REF" --root .qbom qbom
-            fi
-          - gate=""; if [ -n "$QBOM_FAIL_ON" ]; then gate="--fail-on $QBOM_FAIL_ON"; fi
-          - .qbom/bin/qbom scan "${QBOM_TARGET:-.}" --output cbom.cdx.json --no-color $gate
+          - wget -qO- https://raw.githubusercontent.com/willbackslash/qbom/main/install.sh | sh -s -- -v "${QBOM_VERSION:-latest}" -b /usr/local/bin
+          - gate=""; if [ -n "${QBOM_FAIL_ON:-}" ]; then gate="--fail-on $QBOM_FAIL_ON"; fi
+          - qbom scan "${QBOM_TARGET:-.}" --output cbom.cdx.json $gate
         artifacts:
           - cbom.cdx.json
 

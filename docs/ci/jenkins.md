@@ -1,8 +1,8 @@
 # Jenkins
 
 [`templates/ci/jenkins/Jenkinsfile`](../../templates/ci/jenkins/Jenkinsfile) is a declarative
-pipeline that runs inside the `rust:1` container. It requires the
-[Docker Pipeline](https://plugins.jenkins.io/docker-workflow/) plugin.
+pipeline. It runs on any Linux or macOS agent that has `curl` (or `wget`) and `tar`. No plugins or
+containers are required.
 
 ## Quick start
 
@@ -13,14 +13,13 @@ use the whole file as a separate job.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `QBOM_REF` | `main` | qbom branch or tag to install. |
+| `QBOM_VERSION` | `latest` | qbom release tag to install. Pin one, e.g. `v0.1.0`. |
 | `QBOM_TARGET` | `.` | Path to scan. |
 | `QBOM_FAIL_ON` | *(empty)* | `vulnerable` or `weakened` marks the build **UNSTABLE** when matched. |
 
 ## Behavior
 
-- The qbom build is kept in the workspace (`.qbom/`, with `CARGO_HOME` in `.cargo/`) and reused
-  by later builds on the same agent. It is rebuilt if the workspace is wiped.
+- qbom is installed into the workspace (`.qbom/bin`), so it needs no root access.
 - Exit code `2` (policy violation) calls `unstable(...)`. Any other non-zero code fails the
   build.
 - `cbom.cdx.json` is archived with `archiveArtifacts`, even when the build fails.
@@ -33,11 +32,10 @@ On agents with Docker:
 stage('Image CBOM') {
     steps {
         sh 'docker save my-app:${GIT_COMMIT} -o image.tar'
-        sh '"$CARGO_INSTALL_ROOT/bin/qbom" scan image.tar --output cbom-image.cdx.json --no-color'
+        sh '"$QBOM_BIN/qbom" scan image.tar --output cbom-image.cdx.json'
     }
 }
 ```
 
-`docker save` needs a Docker daemon. If the scan stage runs inside the `rust:1` container, export
-the image in an earlier stage that runs on the host agent, or use `skopeo`/`crane` (see the
-[overview](README.md#what-to-scan)).
+`docker save` needs a Docker daemon on the agent. Without one, export the image with
+`skopeo` or `crane` (see the [overview](README.md#what-to-scan)).
