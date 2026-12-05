@@ -33,11 +33,22 @@ outputs:
 runs:
   using: composite
   steps:
+    # hashFiles() only works inside the workspace, and the action's source lives
+    # outside it when used from another repository: hash the sources manually.
+    - name: Compute cache key
+      id: key
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        hash=$(cd "$ACTION_PATH" && find Cargo.lock Cargo.toml src -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+        echo "key=qbom-${RUNNER_OS}-${RUNNER_ARCH}-${hash}" >> "$GITHUB_OUTPUT"
+
     - name: Cache qbom build
       uses: actions/cache@v4
       with:
         path: ${{ runner.temp }}/qbom-bin
-        key: qbom-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/Cargo.lock', github.action_path), format('{0}/src/**', github.action_path)) }}
+        key: ${{ steps.key.outputs.key }}
 
     - name: Build qbom
       shell: bash
